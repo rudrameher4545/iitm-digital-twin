@@ -1,0 +1,37 @@
+{
+  "name": "iitm-digital-twin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Geographically accurate 3D Digital Twin of the Indian Institute of Technology Madras (IITM) campus built from authoritative OpenStreetMap & official campus GIS data.",
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "build:gis": "python3 scripts/build_gis_datasets.py && cp data/*.geojson data/*.json public/data/",
+    "test": "tsx --test tests/geo.test.ts"
+  },
+  "dependencies": {
+    "@react-three/drei": "^10.0.7",
+    "@react-three/fiber": "^9.1.2",
+    "earcut": "^3.0.1",
+    "lucide-react": "^0.487.0",
+    "next": "^15.2.4",
+    "proj4": "^2.15.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.17",
+    "@types/earcut": "^2.1.4",
+    "@types/node": "^22.13.14",
+    "@types/proj4": "^2.5.6",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.174.0",
+    "tailwindcss": "^4.0.17",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}
