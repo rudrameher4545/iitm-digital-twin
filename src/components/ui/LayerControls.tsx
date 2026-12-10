@@ -136,14 +136,14 @@ export const LayerControls: React.FC<LayerControlsProps> = ({
           {/* Atmosphere & Time-of-Day Lighting */}
           <div className="mb-3">
             <div className="mb-1 flex items-center gap-1 text-[10.5px] font-medium text-stone-500">
-              <Sun className="h-3 w-3" /> Chennai Atmosphere
+              <Sun className="h-3 w-3" /> Time of Day
             </div>
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-stone-200/70 p-0.5">
               {(
                 [
-                  ["daylight", "Daylight"],
-                  ["golden", "Golden Hr"],
-                  ["monsoon", "Monsoon"],
+                  ["daylight", "Day"],
+                  ["evening", "Evening"],
+                  ["night", "Night"],
                 ] as [LightingPreset, string][]
               ).map(([preset, label]) => (
                 <button

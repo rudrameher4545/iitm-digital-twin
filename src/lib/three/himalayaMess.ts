@@ -117,7 +117,8 @@ function buildHippedRoofGeometry(
 
 export function buildHimalayaMessLandmark(
   buildings: BuildingFeature[],
-  showDetails: boolean
+  showDetails: boolean,
+  isNight = false
 ): HimalayaMessResult {
   const root = new THREE.Group();
   root.name = "hero-himalaya-mess-real";
@@ -176,6 +177,8 @@ export function buildHimalayaMessLandmark(
     bumpScale: 0.24,
     roughness: 0.88,
     metalness: 0.06,
+    emissive: isNight ? "#ffcb78" : "#000000",
+    emissiveIntensity: isNight ? 0.16 : 0,
   });
   const matAtriumGlass = new THREE.MeshStandardMaterial({
     map: glassPBR.map,
@@ -184,6 +187,8 @@ export function buildHimalayaMessLandmark(
     bumpScale: 0.14,
     roughness: 0.18,
     metalness: 0.38,
+    emissive: isNight ? "#ffbe62" : "#000000",
+    emissiveIntensity: isNight ? 0.34 : 0,
   });
   const matMangalore = new THREE.MeshStandardMaterial({
     map: tilePBR.map,

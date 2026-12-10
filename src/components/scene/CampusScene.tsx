@@ -12,6 +12,7 @@ import { VegetationLayer } from "./VegetationLayer";
 import { RouteOverlay3D } from "./RouteOverlay3D";
 import { LabelsOverlay } from "./LabelsOverlay";
 import { CameraController, OVERVIEW_POSITION } from "./CameraController";
+import { WeatherAndSkyEffects } from "./WeatherAndSkyEffects";
 import { createCloudTexture } from "@/lib/three/pbrTextures";
 import type {
   CameraMode,
@@ -21,6 +22,7 @@ import type {
   ComputedRoute,
   LayerVisibility,
   LightingPreset,
+  WeatherMode,
 } from "@/lib/geo/types";
 
 interface PerfStats {
@@ -51,8 +53,11 @@ const PerfMonitor: React.FC<{ onPerf: (p: PerfStats) => void }> = ({ onPerf }) =
   return null;
 };
 
-/** Subtle high-altitude coastal Chennai cumulus cloud deck drifting slowly overhead. */
-const CoastalClouds: React.FC<{ lighting: LightingPreset }> = ({ lighting }) => {
+/** Subtle high-altitude coastal Chennai cumulus / storm cloud deck drifting overhead. */
+const CoastalClouds: React.FC<{ lighting: LightingPreset; weather: WeatherMode }> = ({
+  lighting,
+  weather,
+}) => {
   const groupRef = useRef<THREE.Group>(null);
   const cloudTex = useMemo(() => createCloudTexture(), []);
 
@@ -73,13 +78,34 @@ const CoastalClouds: React.FC<{ lighting: LightingPreset }> = ({ lighting }) => 
 
   useFrame((_state, delta) => {
     if (groupRef.current) {
-      groupRef.current.position.x = ((groupRef.current.position.x + delta * 4.5 + 3000) % 6000) - 3000;
+      const speed = weather === "hailstorm" ? 18 : weather === "rain" ? 11 : 4.5;
+      groupRef.current.position.x = ((groupRef.current.position.x + delta * speed + 3000) % 6000) - 3000;
     }
   });
 
+  const isStorm = weather === "hailstorm" || weather === "rain";
   const tint =
-    lighting === "golden" ? "#ffd6ad" : lighting === "monsoon" ? "#cfd7df" : "#ffffff";
-  const opacity = lighting === "monsoon" ? 0.52 : 0.36;
+    lighting === "night"
+      ? isStorm
+        ? "#182233"
+        : "#243552"
+      : weather === "hailstorm"
+      ? "#5f6e7d"
+      : weather === "rain"
+      ? "#8d9aa6"
+      : weather === "snow"
+      ? "#e4edf5"
+      : lighting === "evening"
+      ? "#ffd1a1"
+      : "#ffffff";
+  const opacity =
+    weather === "hailstorm"
+      ? 0.78
+      : weather === "rain"
+      ? 0.62
+      : lighting === "night"
+      ? 0.28
+      : 0.36;
 
   return (
     <group ref={groupRef} name="coastal-clouds">
@@ -105,66 +131,134 @@ const CoastalClouds: React.FC<{ lighting: LightingPreset }> = ({ lighting }) => 
   );
 };
 
-const LIGHTING_CONFIGS: Record<
-  LightingPreset,
-  {
-    sunPosition: [number, number, number];
-    sunIntensity: number;
-    sunColor: string;
-    fillIntensity: number;
-    fillColor: string;
-    hemiSky: string;
-    hemiGround: string;
-    hemiIntensity: number;
-    fogColor: string;
-    turbidity: number;
-    rayleigh: number;
-    mieG: number;
+interface AtmosphereConfig {
+  sunPosition: [number, number, number];
+  sunIntensity: number;
+  sunColor: string;
+  fillIntensity: number;
+  fillColor: string;
+  hemiSky: string;
+  hemiGround: string;
+  hemiIntensity: number;
+  fogColor: string;
+  fogNear: number;
+  fogFar: number;
+  skyBg: string;
+  turbidity: number;
+  rayleigh: number;
+  mieG: number;
+  exposure: number;
+}
+
+function getAtmosphereConfig(lighting: LightingPreset, weather: WeatherMode): AtmosphereConfig {
+  // Base Time-of-Day presets (Day / Evening / Night)
+  let cfg: AtmosphereConfig;
+  if (lighting === "evening") {
+    cfg = {
+      sunPosition: [-1550, 390, 740],
+      sunIntensity: 2.55,
+      sunColor: "#ffba6b",
+      fillIntensity: 0.45,
+      fillColor: "#8ea8cc",
+      hemiSky: "#f2c191",
+      hemiGround: "#554e3e",
+      hemiIntensity: 0.66,
+      fogColor: "#e4c4a8",
+      fogNear: 2800,
+      fogFar: 8200,
+      skyBg: "#e4c4a8",
+      turbidity: 9.0,
+      rayleigh: 2.4,
+      mieG: 0.88,
+      exposure: 1.06,
+    };
+  } else if (lighting === "night") {
+    cfg = {
+      sunPosition: [-1450, 2150, -2400], // Moon position casting cool moonlight
+      sunIntensity: 0.58,
+      sunColor: "#9cc0f2",
+      fillIntensity: 0.32,
+      fillColor: "#3c5a8a",
+      hemiSky: "#243b66",
+      hemiGround: "#151d28",
+      hemiIntensity: 0.58,
+      fogColor: "#0a1324",
+      fogNear: 1800,
+      fogFar: 6800,
+      skyBg: "#070e1c",
+      turbidity: 10,
+      rayleigh: 0.2,
+      mieG: 0.6,
+      exposure: 0.92,
+    };
+  } else {
+    cfg = {
+      sunPosition: [1050, 1450, 820],
+      sunIntensity: 2.25,
+      sunColor: "#fff2d9",
+      fillIntensity: 0.48,
+      fillColor: "#b8d4ee",
+      hemiSky: "#e6f2fc",
+      hemiGround: "#667852",
+      hemiIntensity: 0.72,
+      fogColor: "#dbe7ef",
+      fogNear: 3200,
+      fogFar: 8600,
+      skyBg: "#dbe7ef",
+      turbidity: 4.8,
+      rayleigh: 1.05,
+      mieG: 0.82,
+      exposure: 1.04,
+    };
   }
-> = {
-  daylight: {
-    sunPosition: [1050, 1450, 820],
-    sunIntensity: 2.25,
-    sunColor: "#fff2d9",
-    fillIntensity: 0.48,
-    fillColor: "#b8d4ee",
-    hemiSky: "#e6f2fc",
-    hemiGround: "#667852",
-    hemiIntensity: 0.72,
-    fogColor: "#dbe7ef",
-    turbidity: 4.8,
-    rayleigh: 1.05,
-    mieG: 0.82,
-  },
-  golden: {
-    sunPosition: [-1550, 440, 740],
-    sunIntensity: 2.55,
-    sunColor: "#ffc278",
-    fillIntensity: 0.45,
-    fillColor: "#8ea8cc",
-    hemiSky: "#f2c69b",
-    hemiGround: "#595443",
-    hemiIntensity: 0.65,
-    fogColor: "#e6cdb5",
-    turbidity: 8.5,
-    rayleigh: 2.3,
-    mieG: 0.88,
-  },
-  monsoon: {
-    sunPosition: [520, 1300, 460],
-    sunIntensity: 1.35,
-    sunColor: "#e6eef5",
-    fillIntensity: 0.75,
-    fillColor: "#c8d6e2",
-    hemiSky: "#d6e0e8",
-    hemiGround: "#5d6e54",
-    hemiIntensity: 0.92,
-    fogColor: "#ccd6de",
-    turbidity: 10.0,
-    rayleigh: 0.55,
-    mieG: 0.72,
-  },
-};
+
+  // Modulate atmosphere dynamically for Rain / Snow / Hailstorm simulations!
+  if (weather === "hailstorm") {
+    cfg.sunIntensity *= 0.45;
+    cfg.fillIntensity *= 1.35;
+    cfg.hemiIntensity *= 1.15;
+    cfg.fogNear = 950;
+    cfg.fogFar = 4200;
+    cfg.turbidity = 12.0;
+    cfg.rayleigh = 0.35;
+    if (lighting !== "night") {
+      cfg.fogColor = lighting === "evening" ? "#6d6870" : "#7c8d9c";
+      cfg.skyBg = cfg.fogColor;
+      cfg.hemiSky = "#8ea3b5";
+      cfg.sunColor = "#cfe0f0";
+    } else {
+      cfg.fogColor = "#09111c";
+      cfg.skyBg = "#060b14";
+    }
+  } else if (weather === "rain") {
+    cfg.sunIntensity *= 0.62;
+    cfg.fillIntensity *= 1.25;
+    cfg.hemiIntensity *= 1.12;
+    cfg.fogNear = 1350;
+    cfg.fogFar = 5400;
+    cfg.turbidity = 10.5;
+    cfg.rayleigh = 0.5;
+    if (lighting !== "night") {
+      cfg.fogColor = lighting === "evening" ? "#a69894" : "#b8c6d1";
+      cfg.skyBg = cfg.fogColor;
+      cfg.hemiSky = "#c4d2dc";
+      cfg.sunColor = "#dce7f0";
+    }
+  } else if (weather === "snow") {
+    cfg.sunIntensity *= 0.82;
+    cfg.fillIntensity *= 1.2;
+    cfg.hemiIntensity *= 1.15;
+    cfg.fogNear = 1450;
+    cfg.fogFar = 5800;
+    if (lighting !== "night") {
+      cfg.fogColor = lighting === "evening" ? "#d6c8c4" : "#dde9f2";
+      cfg.skyBg = cfg.fogColor;
+      cfg.hemiSky = "#eaf3fa";
+      cfg.sunColor = "#f4f8ff";
+    }
+  }
+  return cfg;
+}
 
 interface CampusSceneProps {
   datasets: CampusDatasets;
@@ -174,6 +268,14 @@ interface CampusSceneProps {
   activeTurnIndex: number | null;
   cameraRequest: CameraTargetRequest | null;
   cameraMode: CameraMode;
+  cinematicActive: boolean;
+  cinematicPlaying: boolean;
+  cinematicLoop: boolean;
+  cinematicSeekRequest: { id: number; timeSec: number } | null;
+  onCinematicTick: (elapsedSec: number) => void;
+  onCinematicComplete: () => void;
+  onCinematicInterrupt: () => void;
+  onCanvasReady?: (canvas: HTMLCanvasElement) => void;
   onSelectBuilding: (buildingId: string) => void;
   onSelectLandmark: (landmarkId: string) => void;
   onSelectCatalogItem: (item: CatalogItem) => void;
@@ -191,6 +293,14 @@ export const CampusScene: React.FC<CampusSceneProps> = ({
   activeTurnIndex,
   cameraRequest,
   cameraMode,
+  cinematicActive,
+  cinematicPlaying,
+  cinematicLoop,
+  cinematicSeekRequest,
+  onCinematicTick,
+  onCinematicComplete,
+  onCinematicInterrupt,
+  onCanvasReady,
   onSelectBuilding,
   onSelectLandmark,
   onSelectCatalogItem,
@@ -203,7 +313,8 @@ export const CampusScene: React.FC<CampusSceneProps> = ({
     (f) => f.properties.feature_type === "campus_boundary"
   );
 
-  const lc = LIGHTING_CONFIGS[layers.lighting] || LIGHTING_CONFIGS.daylight;
+  const lc = getAtmosphereConfig(layers.lighting, layers.weather);
+  const showPreethamSky = layers.lighting !== "night" && layers.weather !== "hailstorm";
 
   return (
     <Canvas
@@ -217,35 +328,41 @@ export const CampusScene: React.FC<CampusSceneProps> = ({
       }}
       gl={{
         antialias: true,
+        preserveDrawingBuffer: true,
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: layers.lighting === "golden" ? 1.08 : 1.04,
+        toneMappingExposure: lc.exposure,
         powerPreference: "high-performance",
       }}
+      onCreated={({ gl }) => onCanvasReady?.(gl.domElement)}
       className="h-full w-full"
     >
-      {/* Physically-Based Atmospheric Sky */}
-      <Sky
-        distance={16000}
-        sunPosition={lc.sunPosition}
-        turbidity={lc.turbidity}
-        rayleigh={lc.rayleigh}
-        mieCoefficient={0.005}
-        mieDirectionalG={lc.mieG}
-      />
-      <fog attach="fog" args={[lc.fogColor, 3200, 8600]} />
+      <color attach="background" args={[lc.skyBg]} />
+
+      {/* Physically-Based Atmospheric Sky (Day / Evening / Snow / Rain; Night & Hailstorm use deep starry/storm dome!) */}
+      {showPreethamSky && (
+        <Sky
+          distance={16000}
+          sunPosition={lc.sunPosition}
+          turbidity={lc.turbidity}
+          rayleigh={lc.rayleigh}
+          mieCoefficient={0.005}
+          mieDirectionalG={lc.mieG}
+        />
+      )}
+      <fog attach="fog" args={[lc.fogColor, lc.fogNear, lc.fogFar]} />
 
       {/* Procedural Zero-Network Sky/Sun/Foliage IBL for crisp window & metal reflections */}
       <Environment resolution={128} frames={1}>
         <Lightformer
           form="ring"
-          intensity={2.4}
+          intensity={layers.lighting === "night" ? 0.7 : 2.4}
           color={lc.sunColor}
           position={[12, 16, 10]}
           scale={8}
         />
         <Lightformer
           form="rect"
-          intensity={1.3}
+          intensity={layers.lighting === "night" ? 0.45 : 1.3}
           color={lc.hemiSky}
           position={[0, 14, 0]}
           rotation={[Math.PI / 2, 0, 0]}
@@ -253,15 +370,16 @@ export const CampusScene: React.FC<CampusSceneProps> = ({
         />
         <Lightformer
           form="rect"
-          intensity={0.75}
-          color="#6f8b5b"
+          intensity={layers.lighting === "night" ? 0.25 : 0.75}
+          color={layers.lighting === "night" ? "#1e2e44" : "#6f8b5b"}
           position={[0, -6, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
           scale={[30, 30, 1]}
         />
       </Environment>
 
-      <CoastalClouds lighting={layers.lighting} />
+      <CoastalClouds lighting={layers.lighting} weather={layers.weather} />
+      <WeatherAndSkyEffects lighting={layers.lighting} weather={layers.weather} />
 
       {/* Natural Hemisphere Bounce */}
       <hemisphereLight args={[lc.hemiSky, lc.hemiGround, lc.hemiIntensity]} />
@@ -311,6 +429,8 @@ export const CampusScene: React.FC<CampusSceneProps> = ({
         roads={datasets.roads.features}
         visible={layers.roads}
         showSurroundings={layers.surroundings}
+        lighting={layers.lighting}
+        weather={layers.weather}
       />
 
       <BuildingsLayer
@@ -346,6 +466,13 @@ export const CampusScene: React.FC<CampusSceneProps> = ({
       <CameraController
         cameraRequest={cameraRequest}
         cameraMode={cameraMode}
+        cinematicActive={cinematicActive}
+        cinematicPlaying={cinematicPlaying}
+        cinematicLoop={cinematicLoop}
+        cinematicSeekRequest={cinematicSeekRequest}
+        onCinematicTick={onCinematicTick}
+        onCinematicComplete={onCinematicComplete}
+        onCinematicInterrupt={onCinematicInterrupt}
         onTelemetry={onTelemetry}
       />
 

@@ -115,18 +115,18 @@ export const WaterAndGrounds: React.FC<WaterAndGroundsProps> = ({
   useEffect(() => {
     if (!waterMatRef.current) return;
     const u = waterMatRef.current.uniforms;
-    if (lightingPreset === "golden") {
+    if (lightingPreset === "evening") {
       u.uSunDir.value.set(-1400, 420, 680).normalize();
       u.uSunColor.value.set("#ffbe6b");
       u.uSkyColor.value.set("#e2b38c");
       u.uDeepColor.value.set("#1b3f4f");
       u.uShallowColor.value.set("#2f6368");
-    } else if (lightingPreset === "monsoon") {
-      u.uSunDir.value.set(500, 1200, 400).normalize();
-      u.uSunColor.value.set("#d8e2e8");
-      u.uSkyColor.value.set("#b3c1cb");
-      u.uDeepColor.value.set("#1a434c");
-      u.uShallowColor.value.set("#2a5d63");
+    } else if (lightingPreset === "night") {
+      u.uSunDir.value.set(-1450, 2150, -2400).normalize();
+      u.uSunColor.value.set("#b4d0f5");
+      u.uSkyColor.value.set("#14223d");
+      u.uDeepColor.value.set("#081524");
+      u.uShallowColor.value.set("#12263c");
     } else {
       u.uSunDir.value.set(1050, 1450, 820).normalize();
       u.uSunColor.value.set("#fff2d4");

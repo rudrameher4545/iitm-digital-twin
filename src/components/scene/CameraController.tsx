@@ -1,15 +1,26 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import {
+  CINEMATIC_DURATION_SEC,
+  createCinematicTourCurves,
+} from "@/lib/three/cinematicTour";
 import type { CameraMode, CameraTargetRequest } from "@/lib/geo/types";
 
 interface CameraControllerProps {
   cameraRequest: CameraTargetRequest | null;
   cameraMode: CameraMode;
+  cinematicActive: boolean;
+  cinematicPlaying: boolean;
+  cinematicLoop: boolean;
+  cinematicSeekRequest: { id: number; timeSec: number } | null;
+  onCinematicTick: (elapsedSec: number) => void;
+  onCinematicComplete: () => void;
+  onCinematicInterrupt: () => void;
   onTelemetry: (data: { azimuthDeg: number; metersPer100Px: number; altitudeM: number }) => void;
 }
 
@@ -21,10 +32,22 @@ const INTRO_START_POSITION: [number, number, number] = [-520, 2150, 2280];
 export const CameraController: React.FC<CameraControllerProps> = ({
   cameraRequest,
   cameraMode,
+  cinematicActive,
+  cinematicPlaying,
+  cinematicLoop,
+  cinematicSeekRequest,
+  onCinematicTick,
+  onCinematicComplete,
+  onCinematicInterrupt,
   onTelemetry,
 }) => {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera, size } = useThree();
+  const tourCurves = useMemo(() => createCinematicTourCurves(), []);
+  const cinematicTimeRef = useRef(0);
+  const lastCinematicEmitRef = useRef(0);
+  const tmpPos = useMemo(() => new THREE.Vector3(), []);
+  const tmpTarget = useMemo(() => new THREE.Vector3(), []);
 
   const animRef = useRef<{
     active: boolean;
@@ -101,24 +124,90 @@ export const CameraController: React.FC<CameraControllerProps> = ({
     };
   }, [cameraRequest, camera]);
 
-  // Cancel flight immediately if the user manually grabs/drags/scrolls
+  // Reset cinematic clock when activated or seeked
+  useEffect(() => {
+    if (cinematicActive) {
+      animRef.current.active = false;
+    } else {
+      cinematicTimeRef.current = 0;
+    }
+  }, [cinematicActive]);
+
+  useEffect(() => {
+    if (!cinematicSeekRequest) return;
+    cinematicTimeRef.current = THREE.MathUtils.clamp(
+      cinematicSeekRequest.timeSec,
+      0,
+      CINEMATIC_DURATION_SEC
+    );
+    const u = cinematicTimeRef.current / CINEMATIC_DURATION_SEC;
+    tourCurves.posCurve.getPointAt(u, tmpPos);
+    tourCurves.targetCurve.getPointAt(u, tmpTarget);
+    camera.position.copy(tmpPos);
+    if (controlsRef.current) {
+      controlsRef.current.target.copy(tmpTarget);
+      controlsRef.current.update();
+    }
+  }, [cinematicSeekRequest, tourCurves, camera, tmpPos, tmpTarget]);
+
+  // Cancel flight / cinematic immediately if the user manually grabs/drags/scrolls
   useEffect(() => {
     const ctrl = controlsRef.current;
     if (!ctrl) return;
     const onStart = () => {
       animRef.current.active = false;
+      if (cinematicActive) {
+        onCinematicInterrupt();
+      }
     };
     ctrl.addEventListener("start", onStart);
     return () => {
       ctrl.removeEventListener("start", onStart);
     };
-  }, []);
+  }, [cinematicActive, onCinematicInterrupt]);
 
   useFrame((state, delta) => {
     const ctrl = controlsRef.current;
     if (!ctrl) return;
 
-    if (animRef.current.active) {
+    if (cinematicActive) {
+      if (cinematicPlaying) {
+        const nextT = cinematicTimeRef.current + Math.min(delta, 0.06);
+        if (nextT >= CINEMATIC_DURATION_SEC) {
+          if (cinematicLoop) {
+            cinematicTimeRef.current = nextT % CINEMATIC_DURATION_SEC;
+          } else {
+            cinematicTimeRef.current = CINEMATIC_DURATION_SEC;
+            onCinematicTick(CINEMATIC_DURATION_SEC);
+            onCinematicComplete();
+          }
+        } else {
+          cinematicTimeRef.current = nextT;
+        }
+      }
+      const u = THREE.MathUtils.clamp(
+        cinematicTimeRef.current / CINEMATIC_DURATION_SEC,
+        0,
+        1
+      );
+      // Smooth sine ease at very start & end of the 26s reel
+      const easedU =
+        u < 0.04
+          ? (u / 0.04) * (u / 0.04) * 0.04
+          : u > 0.96
+          ? 1 - ((1 - u) / 0.04) * ((1 - u) / 0.04) * 0.04
+          : u;
+      tourCurves.posCurve.getPointAt(easedU, tmpPos);
+      tourCurves.targetCurve.getPointAt(easedU, tmpTarget);
+      camera.position.lerp(tmpPos, 0.22);
+      ctrl.target.lerp(tmpTarget, 0.22);
+
+      const nowC = state.clock.elapsedTime;
+      if (nowC - lastCinematicEmitRef.current > 0.08) {
+        lastCinematicEmitRef.current = nowC;
+        onCinematicTick(cinematicTimeRef.current);
+      }
+    } else if (animRef.current.active) {
       animRef.current.progress = Math.min(
         1,
         animRef.current.progress + delta / animRef.current.duration

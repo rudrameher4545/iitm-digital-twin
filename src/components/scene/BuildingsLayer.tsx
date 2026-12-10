@@ -111,8 +111,13 @@ export const BuildingsLayer: React.FC<BuildingsLayerProps> = ({
   }, [hostelArch]);
 
   const himalayaMess = useMemo(
-    () => buildHimalayaMessLandmark(buildings, layers.renderMode === "realistic"),
-    [buildings, layers.renderMode]
+    () =>
+      buildHimalayaMessLandmark(
+        buildings,
+        layers.renderMode === "realistic",
+        layers.lighting === "night"
+      ),
+    [buildings, layers.renderMode, layers.lighting]
   );
 
   useEffect(() => {
@@ -211,6 +216,16 @@ export const BuildingsLayer: React.FC<BuildingsLayerProps> = ({
   const opacity = layers.transparentBuildings ? 0.48 : 1.0;
   const transparent = layers.transparentBuildings;
   const isReal = layers.renderMode === "realistic";
+  const isNight = layers.lighting === "night";
+  const isFrosty = layers.weather === "snow" || layers.weather === "hailstorm";
+  const roofTint =
+    layers.weather === "snow"
+      ? "#e4eff8"
+      : layers.weather === "hailstorm"
+      ? "#d5e4f0"
+      : "#ffffff";
+  const wallEmissive = isNight ? "#ffcf82" : "#000000";
+  const wallEmissiveIntensity = isNight ? 0.14 : 0;
 
   return (
     <group name="buildings-layer">
@@ -231,6 +246,8 @@ export const BuildingsLayer: React.FC<BuildingsLayerProps> = ({
           bumpScale={0.28}
           roughness={isReal ? 0.92 : 0.85}
           metalness={isReal ? 0.1 : 0.02}
+          emissive={wallEmissive}
+          emissiveIntensity={wallEmissiveIntensity}
           transparent={transparent}
           opacity={opacity}
         />
@@ -254,6 +271,8 @@ export const BuildingsLayer: React.FC<BuildingsLayerProps> = ({
             bumpScale={0.32}
             roughness={0.94}
             metalness={0.04}
+            emissive={wallEmissive}
+            emissiveIntensity={isNight ? 0.16 : 0}
             transparent={transparent}
             opacity={opacity}
           />
@@ -331,9 +350,10 @@ export const BuildingsLayer: React.FC<BuildingsLayerProps> = ({
       >
         <meshStandardMaterial
           vertexColors
+          color={roofTint}
           map={isReal ? roofTex : null}
-          roughness={0.91}
-          metalness={0.02}
+          roughness={isFrosty ? 0.62 : 0.91}
+          metalness={isFrosty ? 0.08 : 0.02}
           transparent={transparent}
           opacity={opacity}
         />

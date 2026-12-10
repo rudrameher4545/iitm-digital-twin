@@ -1,14 +1,22 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Film } from "lucide-react";
 import { localToGeo } from "@/lib/geo/projection";
 import { computeCampusRoute } from "@/lib/geo/routing";
+import {
+  CINEMATIC_CHAPTERS,
+  CINEMATIC_DURATION_SEC,
+  getChapterForTime,
+} from "@/lib/three/cinematicTour";
 import { CampusScene } from "./scene/CampusScene";
 import { OVERVIEW_POSITION, OVERVIEW_TARGET } from "./scene/CameraController";
 import { SearchAndDirectory } from "./ui/SearchAndDirectory";
 import { BuildingInspector } from "./ui/BuildingInspector";
 import { NavigationPanel } from "./ui/NavigationPanel";
 import { LayerControls } from "./ui/LayerControls";
+import { SimulationPanel } from "./ui/SimulationPanel";
+import { CinematicBar } from "./ui/CinematicBar";
 import { CameraControls } from "./ui/CameraControls";
 import { BottomInfoStrip } from "./ui/BottomInfoStrip";
 import type {
@@ -16,6 +24,7 @@ import type {
   CameraTargetRequest,
   CampusDatasets,
   CatalogItem,
+  CinematicState,
   LayerVisibility,
   TurnInstruction,
 } from "@/lib/geo/types";
@@ -24,6 +33,7 @@ const INITIAL_LAYERS: LayerVisibility = {
   renderMode: "realistic",
   basemap: "none",
   lighting: "daylight",
+  weather: "clear",
   roads: true,
   vegetation: true,
   water: true,
@@ -47,6 +57,28 @@ export const CampusExplorer: React.FC = () => {
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [simOpen, setSimOpen] = useState(false);
+
+  const canvasElRef = useRef<HTMLCanvasElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const [isRecording, setIsRecording] = useState(false);
+  const [canRecord, setCanRecord] = useState(false);
+
+  const seekIdRef = useRef(1);
+  const [cinematicSeekRequest, setCinematicSeekRequest] = useState<{
+    id: number;
+    timeSec: number;
+  } | null>(null);
+  const [cinematic, setCinematic] = useState<CinematicState>({
+    active: false,
+    playing: false,
+    loop: true,
+    elapsed: 0,
+    duration: CINEMATIC_DURATION_SEC,
+    chapterTitle: CINEMATIC_CHAPTERS[0].title,
+    chapterSubtitle: CINEMATIC_CHAPTERS[0].subtitle,
+  });
 
   const [routeFromId, setRouteFromId] = useState("");
   const [routeToId, setRouteToId] = useState("");
@@ -126,12 +158,122 @@ export const CampusExplorer: React.FC = () => {
     };
   }, []);
 
-  // Track browser fullscreen state
+  // Track browser fullscreen state & MediaRecorder support
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", onFsChange);
+    setCanRecord(
+      typeof window !== "undefined" &&
+        typeof MediaRecorder !== "undefined" &&
+        typeof HTMLCanvasElement !== "undefined" &&
+        "captureStream" in HTMLCanvasElement.prototype
+    );
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
+
+  const stopRecordingIfActive = useCallback(() => {
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.stop();
+    }
+    setIsRecording(false);
+  }, []);
+
+  const handleToggleRecord = useCallback(() => {
+    if (isRecording) {
+      stopRecordingIfActive();
+      return;
+    }
+    const canvas = canvasElRef.current;
+    if (!canvas || typeof MediaRecorder === "undefined") return;
+    try {
+      const stream = canvas.captureStream(30);
+      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+        ? "video/webm;codecs=vp9"
+        : "video/webm";
+      const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4_500_000 });
+      recordedChunksRef.current = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+      rec.onstop = () => {
+        const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `iitm-digital-twin-${layers.lighting}-${layers.weather}.webm`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        setIsRecording(false);
+      };
+      recorderRef.current = rec;
+      rec.start(250);
+      setIsRecording(true);
+    } catch {
+      setIsRecording(false);
+    }
+  }, [isRecording, stopRecordingIfActive, layers.lighting, layers.weather]);
+
+  const handleStartCinematic = useCallback(() => {
+    setSelectedItem(null);
+    setDirectoryOpen(false);
+    setNavOpen(false);
+    setLayersOpen(false);
+    setSimOpen(false);
+    seekIdRef.current += 1;
+    setCinematicSeekRequest({ id: seekIdRef.current, timeSec: 0 });
+    setCinematic((prev) => ({
+      ...prev,
+      active: true,
+      playing: true,
+      elapsed: 0,
+      chapterTitle: CINEMATIC_CHAPTERS[0].title,
+      chapterSubtitle: CINEMATIC_CHAPTERS[0].subtitle,
+    }));
+  }, []);
+
+  const handleExitCinematic = useCallback(() => {
+    stopRecordingIfActive();
+    setCinematic((prev) => ({ ...prev, active: false, playing: false, elapsed: 0 }));
+  }, [stopRecordingIfActive]);
+
+  const handleCinematicTick = useCallback((elapsedSec: number) => {
+    const ch = getChapterForTime(elapsedSec);
+    setCinematic((prev) => ({
+      ...prev,
+      elapsed: elapsedSec,
+      chapterTitle: ch.title,
+      chapterSubtitle: ch.subtitle,
+    }));
+  }, []);
+
+  const handleCinematicComplete = useCallback(() => {
+    stopRecordingIfActive();
+    setCinematic((prev) => ({ ...prev, playing: false }));
+  }, [stopRecordingIfActive]);
+
+  const handleCinematicSeek = useCallback((timeSec: number) => {
+    seekIdRef.current += 1;
+    setCinematicSeekRequest({ id: seekIdRef.current, timeSec });
+    const ch = getChapterForTime(timeSec);
+    setCinematic((prev) => ({
+      ...prev,
+      elapsed: timeSec,
+      chapterTitle: ch.title,
+      chapterSubtitle: ch.subtitle,
+    }));
+  }, []);
+
+  // Allow Escape key to cleanly exit cinematic tour
+  useEffect(() => {
+    if (!cinematic.active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleExitCinematic();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cinematic.active, handleExitCinematic]);
 
   // Lookup helpers for clicking any 3D building (even unnamed campus structures!)
   const catalogById = useMemo(() => {
@@ -408,6 +550,16 @@ export const CampusExplorer: React.FC = () => {
         activeTurnIndex={activeTurnIndex}
         cameraRequest={cameraRequest}
         cameraMode={cameraMode}
+        cinematicActive={cinematic.active}
+        cinematicPlaying={cinematic.playing}
+        cinematicLoop={cinematic.loop}
+        cinematicSeekRequest={cinematicSeekRequest}
+        onCinematicTick={handleCinematicTick}
+        onCinematicComplete={handleCinematicComplete}
+        onCinematicInterrupt={handleExitCinematic}
+        onCanvasReady={(el) => {
+          canvasElRef.current = el;
+        }}
         onSelectBuilding={handleSelectBuilding}
         onSelectLandmark={handleSelectLandmark}
         onSelectCatalogItem={handleSelectCatalogItem}
@@ -458,14 +610,49 @@ export const CampusExplorer: React.FC = () => {
         />
       </div>
 
-      {/* Top-Right Floating Layer Controls & Building Inspector */}
+      {/* Top-Right Floating Simulation, Cinematic Tour, Layer Controls & Building Inspector */}
       <div className="pointer-events-none fixed right-3 top-3 z-20 flex flex-col items-end gap-2">
-        <LayerControls
-          open={layersOpen}
-          layers={layers}
-          onToggleOpen={() => setLayersOpen((o) => !o)}
-          onChange={(patch) => setLayers((prev) => ({ ...prev, ...patch }))}
-        />
+        <div className="flex items-start gap-2">
+          {/* 26s Auto Cinematic Tour Trigger */}
+          <button
+            type="button"
+            onClick={() =>
+              cinematic.active ? handleExitCinematic() : handleStartCinematic()
+            }
+            className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[12px] font-medium shadow-md backdrop-blur-md transition-colors ${
+              cinematic.active
+                ? "border-[#781f19] bg-[#781f19] text-white"
+                : "border-stone-300/90 bg-[#faf8f4]/95 text-stone-800 hover:bg-white"
+            }`}
+            title="Start 26-second Auto Cinematic Campus Flythrough"
+          >
+            <Film className="h-3.5 w-3.5" />
+            <span>{cinematic.active ? "Stop Tour" : "Cinematic"}</span>
+          </button>
+
+          {/* Time-of-Day & Weather / Hailstorm Simulation Controls */}
+          <SimulationPanel
+            open={simOpen}
+            lighting={layers.lighting}
+            weather={layers.weather}
+            onToggleOpen={() => {
+              setSimOpen((o) => !o);
+              setLayersOpen(false);
+            }}
+            onChangeLighting={(lighting) => setLayers((prev) => ({ ...prev, lighting }))}
+            onChangeWeather={(weather) => setLayers((prev) => ({ ...prev, weather }))}
+          />
+
+          <LayerControls
+            open={layersOpen}
+            layers={layers}
+            onToggleOpen={() => {
+              setLayersOpen((o) => !o);
+              setSimOpen(false);
+            }}
+            onChange={(patch) => setLayers((prev) => ({ ...prev, ...patch }))}
+          />
+        </div>
 
         <BuildingInspector
           item={selectedItem}
@@ -475,6 +662,26 @@ export const CampusExplorer: React.FC = () => {
           onRouteTo={handleRouteTo}
         />
       </div>
+
+      {/* 26-Second Auto Cinematic Video Player Overlay */}
+      <CinematicBar
+        cinematic={cinematic}
+        isRecording={isRecording}
+        canRecord={canRecord}
+        onTogglePlay={() =>
+          setCinematic((prev) => ({ ...prev, playing: !prev.playing }))
+        }
+        onRestart={() => {
+          handleCinematicSeek(0);
+          setCinematic((prev) => ({ ...prev, playing: true }));
+        }}
+        onToggleLoop={() =>
+          setCinematic((prev) => ({ ...prev, loop: !prev.loop }))
+        }
+        onSeek={handleCinematicSeek}
+        onToggleRecord={handleToggleRecord}
+        onExit={handleExitCinematic}
+      />
 
       {/* Bottom-Right Floating Camera Controls (shifts cleanly left of Inspector when open so there is zero overlap!) */}
       <div

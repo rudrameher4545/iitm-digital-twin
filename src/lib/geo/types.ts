@@ -307,12 +307,14 @@ export interface CampusDatasets {
 export type RenderMode = "realistic" | "footprints" | "confidence";
 export type BasemapMode = "none" | "carto_map" | "sentinel2";
 export type CameraMode = "aerial" | "human";
-export type LightingPreset = "daylight" | "golden" | "monsoon";
+export type LightingPreset = "daylight" | "evening" | "night";
+export type WeatherMode = "clear" | "rain" | "snow" | "hailstorm";
 
 export interface LayerVisibility {
   renderMode: RenderMode;
   basemap: BasemapMode;
   lighting: LightingPreset;
+  weather: WeatherMode;
   roads: boolean;
   vegetation: boolean;
   water: boolean;
@@ -322,6 +324,16 @@ export interface LayerVisibility {
   residentialZone: boolean;
   labels: boolean;
   transparentBuildings: boolean;
+}
+
+export interface CinematicState {
+  active: boolean;
+  playing: boolean;
+  loop: boolean;
+  elapsed: number;
+  duration: number;
+  chapterTitle: string;
+  chapterSubtitle: string;
 }
 
 export interface TurnInstruction {
